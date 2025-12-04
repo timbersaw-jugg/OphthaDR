@@ -1,0 +1,7 @@
+{
+  "test_accuracy": 0.731985189404728,
+  "test_macro_f1": 0.5172656341416972,
+  "test_kappa_quadratic": 0.6670535369089743,
+  "test_balanced_acc": 0.5122034714252109,
+  "n_samples": 3511
+}
