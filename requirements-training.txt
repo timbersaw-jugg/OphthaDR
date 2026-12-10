@@ -1,0 +1,6 @@
+-r requirements.txt
+
+optuna>=3.0
+seaborn>=0.12
+tqdm>=4.64
+psutil>=5.9

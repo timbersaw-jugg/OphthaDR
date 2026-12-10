@@ -104,85 +104,259 @@ def _normalize_grayscale_cam_array(grayscale_cam):
     return g
 
 
-def compute_gradcam(model, target_layer, input_tensor, target_class=None, use_cuda=False, cam_instance=None, cam_device=None):
-    """
-    Compute GradCAM mask(s) for `input_tensor`. Returns numpy array (B,H,W) or None.
-    Ensures the model is in eval() mode while computing the CAM.
-    """
-    cam = cam_instance
-    device = cam_device
-    created_here = False
-    if cam is None:
-        cam, device = _instantiate_gradcam(model, target_layer, prefer_cuda=use_cuda)
-        created_here = True
+# def compute_gradcam(model, target_layer, input_tensor, target_class=None, use_cuda=False, cam_instance=None, cam_device=None):
+#     """
+#     Compute GradCAM mask(s) for `input_tensor`. Returns numpy array (B,H,W) or None.
+#     Ensures the model is in eval() mode while computing the CAM.
+#     """
+#     cam = cam_instance
+#     device = cam_device
+#     created_here = False
+#     if cam is None:
+#         cam, device = _instantiate_gradcam(model, target_layer, prefer_cuda=use_cuda)
+#         created_here = True
 
+#     if input_tensor is None:
+#         return None
+#     if input_tensor.dim() == 3:
+#         input_tensor = input_tensor.unsqueeze(0)
+
+#     targets = None
+#     if target_class is not None:
+#         if ClassifierOutputTarget is None:
+#             raise RuntimeError("ClassifierOutputTarget not available.")
+#         targets = [ClassifierOutputTarget(int(target_class))]
+
+#     # preserve original device and training state
+#     params = list(model.parameters())
+#     orig_device = params[0].device if len(params) > 0 else torch.device("cpu")
+#     model_was_training = model.training
+
+#     try:
+#         model.eval()
+#     except Exception:
+#         pass
+
+#     try:
+#         model.to(device)
+#     except Exception:
+#         pass
+
+#     input_tensor = input_tensor.to(device)
+
+#     # ensure requires_grad True for backward
+#     orig_requires = [p.requires_grad for p in params]
+#     for p in params:
+#         p.requires_grad = True
+
+#     grayscale_cam = None
+#     with torch.enable_grad():
+#         try:
+#             grayscale_cam = (
+#                 cam(input_tensor=input_tensor, targets=targets)
+#                 if targets is not None
+#                 else cam(input_tensor=input_tensor)
+#             )
+#         except TypeError:
+#             grayscale_cam = cam(input_tensor=input_tensor)
+#         except Exception:
+#             grayscale_cam = None
+
+#     # restore flags and device/state
+#     for p, flag in zip(params, orig_requires):
+#         p.requires_grad = flag
+#     try:
+#         model.to(orig_device)
+#     except Exception:
+#         pass
+#     try:
+#         if model_was_training:
+#             model.train()
+#     except Exception:
+#         pass
+
+#     if created_here:
+#         try:
+#             del cam
+#         except Exception:
+#             pass
+
+#     if grayscale_cam is None:
+#         return None
+
+#     # normalize per-image to [0,1]
+#     g = _normalize_grayscale_cam_array(np.array(grayscale_cam))
+#     return g
+
+
+def compute_gradcam(
+    model,
+    target_layer,
+    input_tensor,
+    target_class=None,
+    use_cuda=False,
+    cam_instance=None,
+    cam_device=None,
+):
+    """
+    Compute Grad-CAM masks for input_tensor.
+
+    Moves the model to the selected CAM device BEFORE creating
+    the Grad-CAM object. This ensures cam.device matches the
+    model and input tensor devices.
+    """
     if input_tensor is None:
         return None
+
     if input_tensor.dim() == 3:
         input_tensor = input_tensor.unsqueeze(0)
 
-    targets = None
-    if target_class is not None:
-        if ClassifierOutputTarget is None:
-            raise RuntimeError("ClassifierOutputTarget not available.")
-        targets = [ClassifierOutputTarget(int(target_class))]
+    # --------------------------------------------------
+    # 1. Determine the Grad-CAM execution device
+    # --------------------------------------------------
+    if cam_device is not None:
+        device = torch.device(cam_device)
+    else:
+        device = (
+            torch.device("cuda")
+            if use_cuda and torch.cuda.is_available()
+            else torch.device("cpu")
+        )
 
-    # preserve original device and training state
+    # --------------------------------------------------
+    # 2. Preserve original model state
+    # --------------------------------------------------
     params = list(model.parameters())
-    orig_device = params[0].device if len(params) > 0 else torch.device("cpu")
+
+    if not params:
+        raise RuntimeError("Model has no parameters.")
+
+    orig_device = params[0].device
     model_was_training = model.training
+    orig_requires = [p.requires_grad for p in params]
+
+    grayscale_cam = None
+    cam = None
+    created_here = False
 
     try:
         model.eval()
-    except Exception:
-        pass
 
-    try:
+        # IMPORTANT: Move model BEFORE creating Grad-CAM.
         model.to(device)
+
+        input_tensor = input_tensor.detach().to(device)
+
+        # Grad-CAM needs gradients.
+        for p in model.parameters():
+            p.requires_grad_(True)
+
+        # --------------------------------------------------
+        # 3. Validate or recreate cached Grad-CAM instance
+        # --------------------------------------------------
+        if cam_instance is not None:
+            cached_device = getattr(cam_instance, "device", None)
+
+            if (
+                cached_device is not None
+                and torch.device(cached_device) != device
+            ):
+                # Cached CAM was initialized on another device.
+                try:
+                    cam_instance.activations_and_grads.release()
+                except Exception:
+                    pass
+
+                cam_instance = None
+
+        if cam_instance is None:
+            cam, actual_device = _instantiate_gradcam(
+                model,
+                target_layer,
+                prefer_cuda=(device.type == "cuda"),
+            )
+            created_here = True
+        else:
+            cam = cam_instance
+
+        # --------------------------------------------------
+        # 4. Verify all devices before execution
+        # --------------------------------------------------
+        cam_device_actual = getattr(cam, "device", device)
+
+        if torch.device(cam_device_actual) != device:
+            raise RuntimeError(
+                f"Grad-CAM device mismatch: "
+                f"CAM={cam_device_actual}, expected={device}"
+            )
+
+        # --------------------------------------------------
+        # 5. Set target class
+        # --------------------------------------------------
+        targets = None
+
+        if target_class is not None:
+            if ClassifierOutputTarget is None:
+                raise RuntimeError(
+                    "ClassifierOutputTarget not available."
+                )
+
+            targets = [
+                ClassifierOutputTarget(int(target_class))
+            ]
+
+        # --------------------------------------------------
+        # 6. Compute Grad-CAM
+        # --------------------------------------------------
+        with torch.enable_grad():
+            if targets is not None:
+                grayscale_cam = cam(
+                    input_tensor=input_tensor,
+                    targets=targets,
+                )
+            else:
+                grayscale_cam = cam(
+                    input_tensor=input_tensor
+                )
+
     except Exception:
-        pass
+        grayscale_cam = None
 
-    input_tensor = input_tensor.to(device)
+    finally:
+        # --------------------------------------------------
+        # 7. Release hooks for locally created CAM
+        # --------------------------------------------------
+        if created_here and cam is not None:
+            try:
+                cam.activations_and_grads.release()
+            except Exception:
+                pass
 
-    # ensure requires_grad True for backward
-    orig_requires = [p.requires_grad for p in params]
-    for p in params:
-        p.requires_grad = True
+        # Restore original parameter gradient flags.
+        for p, flag in zip(params, orig_requires):
+            p.requires_grad_(flag)
 
-    grayscale_cam = None
-    with torch.enable_grad():
-        try:
-            grayscale_cam = cam(input_tensor=input_tensor, targets=targets) if targets is not None else cam(input_tensor=input_tensor)
-        except TypeError:
-            grayscale_cam = cam(input_tensor=input_tensor)
-        except Exception:
-            grayscale_cam = None
-
-    # restore flags and device/state
-    for p, flag in zip(params, orig_requires):
-        p.requires_grad = flag
-    try:
+        # Restore original device.
         model.to(orig_device)
-    except Exception:
-        pass
-    try:
+
+        # Restore original training state.
         if model_was_training:
             model.train()
-    except Exception:
-        pass
+        else:
+            model.eval()
 
-    if created_here:
-        try:
-            del cam
-        except Exception:
-            pass
-
+    # --------------------------------------------------
+    # 8. Return normalized CAM
+    # --------------------------------------------------
     if grayscale_cam is None:
         return None
 
-    # normalize per-image to [0,1]
-    g = _normalize_grayscale_cam_array(np.array(grayscale_cam))
-    return g
+    return _normalize_grayscale_cam_array(
+        np.array(grayscale_cam)
+    )
+
+
+
 
 
 def gradcam_stats_from_mask(mask, threshold=0.30, topk=3, retina_mask=None):

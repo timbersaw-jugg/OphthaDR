@@ -1,4 +1,4 @@
-# # configs/config.yaml - RECOMMENDED settings for DR classification
+# configs/config.yaml - RECOMMENDED settings for DR classification
 # # Key changes marked with # CHANGED
 
 # is_hpo: False
@@ -30,7 +30,7 @@
 
 # training:
 #   batch_size: 8 #4,8,8,8
-#   num_workers: 4 
+#   num_workers: 4
 #   epochs: 35
 #   base_lr: 1.0e-4          # CHANGED: Higher LR for frozen head phase (was 5e-5)
 #   backbone_lr: 1.0e-6
@@ -42,12 +42,12 @@
 #   weight_decay: 0.02       # ADDED: Regularization (was 0.0)
 #   early_stop_patience: 10  # CHANGED: More aggressive early stopping (was 25)
 #   max_batches: 0
-  
+
 #   # Class balancing - use ONE of these, not both
 #   use_sampler: true        # Loader-level balancing
 #   use_alpha: false         # CHANGED: Don't double-apply with sampler
 #   auto_compute_alpha: false
-  
+
 #   metrics_interval: 1      # CHANGED: Log metrics every epoch for debugging
 
 # testing:
@@ -97,7 +97,6 @@
 #     3: "Severe"
 #     4: "Proliferative"
 
-
 # configs/config.yaml - RECOMMENDED settings for DR classification
 # Key changes marked with # CHANGED, additions with # ADDED or # RECOMMENDED
 
@@ -105,7 +104,7 @@ is_hpo: False
 mode: "train"
 seed: 42
 # Set to "cuda" if you want to run inference/training on GPU; keep "cpu" otherwise.
-device: "cpu"  # RECOMMENDED: set to "cuda" on GPU machines
+device: "auto" # RECOMMENDED: set to "cuda" on GPU machines
 
 runtime:
   torch_num_threads: 8
@@ -121,14 +120,20 @@ data:
     test: 0.10
   image_size: 224
 
+  label_map:
+    0: "No DR"
+    1: "Mild"
+    2: "Moderate"
+    3: "Severe"
+    4: "Proliferative"
+
 model:
   arch: "convnext_tiny"
   num_classes: 5
-  #pretrained_weights: "J:\\nlp\\pretrained\\pytorch_model.bin" # windows
-  pretrained_weights: "/Users/anil/Projects/nlp/pretrained/pytorch_model.bin" # mac
+  pretrained_weights: "pretrained/pytorch_model.bin"
   freeze_backbone: true
   freeze_bn: false
-  unfreeze_after: 5        # CHANGED: Unfreeze after this many epochs
+  unfreeze_after: 5 # CHANGED: Unfreeze after this many epochs
 
 training:
   batch_size: 8
@@ -177,13 +182,13 @@ preprocessing:
   normalize: true
   # If you generate / persist retina masks during preprocessing, set the directory here.
   # The API/inference code can load masks by name from this folder to compute leakage exactly.
-  retina_mask_dir: "data/masks/"  # ADDED: optional, set only if you persist masks
+  retina_mask_dir: "data/masks/" # ADDED: optional, set only if you persist masks
 
 gradcam:
   target_layer: "stages[-1]"
   use_cuda: false
   # threshold used when binarizing the CAM for stats (mask_area_frac, bbox)
-  threshold: 0.30   # ADDED: tune 0.2-0.4 on validation
+  threshold: 0.30 # ADDED: tune 0.2-0.4 on validation
   # method: "gradcam" or "gradcam++" (if you add support)
   method: "gradcam" # RECOMMENDED: switch to "gradcam++" for small-lesion localization experiments
 
@@ -193,18 +198,10 @@ output:
   save_masks: true
   output_json: true
   save_roi_bbox: true
-  write_ndjson: true      # ADDED: write predictions.ndjson for downstream LLM/Kb ingestion
+  write_ndjson: true # ADDED: write predictions.ndjson for downstream LLM/Kb ingestion
   ndjson_path: "predictions.ndjson" # optional override (written inside output_dir)
 
 logging:
   wandb: false
   local: true
   log_interval: 10
-
-data:
-  label_map:
-    0: "No DR"
-    1: "Mild"
-    2: "Moderate"
-    3: "Severe"
-    4: "Proliferative"

@@ -21,23 +21,64 @@ import cv2
 # -----------------------------
 # Load config, model, transforms
 # -----------------------------
-config_path = "configs/config.yaml"
-weights_path = "experiments/mul4_sampler/best_model.pth"
+PROJECT_ROOT = Path(__file__).resolve().parent
+config_path = PROJECT_ROOT / "configs" / "config.yaml"
+
+weights_path = Path(
+    os.getenv(
+        "MODEL_WEIGHTS",
+        str(PROJECT_ROOT / "experiments/mul4_sampler/best_model.pth")
+    )
+).expanduser()
+
+if not weights_path.is_file():
+    raise FileNotFoundError(
+        f"Trained model checkpoint not found: {weights_path}"
+    )
 
 with open(config_path, "r") as f:
     cfg = yaml.safe_load(f)
 
-device = torch.device("cuda" if torch.cuda.is_available() and cfg.get("device", "auto") != "cpu" else "cpu")
+#device = torch.device("cuda" if torch.cuda.is_available() and cfg.get("device", "auto") != "cpu" else "cpu")
+def get_device(preference="auto"):
+    if preference == "cpu":
+        return torch.device("cpu")
 
-model = build_model(cfg)
-model.load_state_dict(torch.load(weights_path, map_location=device))
+    if preference == "cuda" and torch.cuda.is_available():
+        return torch.device("cuda")
+
+    if preference == "mps" and torch.backends.mps.is_available():
+        return torch.device("mps")
+
+    if preference == "auto":
+        if torch.cuda.is_available():
+            return torch.device("cuda")
+
+        if torch.backends.mps.is_available():
+            return torch.device("mps")
+
+    return torch.device("cpu")
+
+
+device = get_device(cfg.get("device", "auto"))
+print(f"Using inference device: {device}")
+
+model = build_model(cfg, load_pretrained=False)
+state_dict = torch.load(
+    weights_path,
+    map_location="cpu",
+    weights_only=True
+)
+model.load_state_dict(state_dict, strict=True)
 model.to(device)
 model.eval()
+print(f"[model] Loaded trained checkpoint: {weights_path}")
 
 transforms = get_val_transforms(cfg)
 target_layer = resolve_target_layer(model, cfg["gradcam"].get("target_layer", "stages[-1]"))
 use_cuda = cfg["gradcam"].get("use_cuda", False) and torch.cuda.is_available()
-output_dir = Path(cfg["output"]["output_dir"])
+raw_output_dir = Path(cfg["output"]["output_dir"]).expanduser()
+output_dir = raw_output_dir if raw_output_dir.is_absolute() else (PROJECT_ROOT / raw_output_dir)
 output_dir.mkdir(parents=True, exist_ok=True)
 ndjson_path = output_dir / "predictions.ndjson"
 
@@ -122,6 +163,7 @@ async def infer_image(file: UploadFile = File(...)):
     base_img_np = denormalize_tensor(img_tensor[0].cpu())
     gradcam_path = output_dir / f"{os.path.splitext(file.filename)[0]}_gradcam.png"
     save_overlay(base_img_np, mask, str(gradcam_path), retina_mask=None, cleaned=False)
+
 
     # compute roi bbox (legacy) if requested
     roi_bbox = stats.get("bbox") if stats is not None and cfg["output"].get("save_roi_bbox", False) else None
