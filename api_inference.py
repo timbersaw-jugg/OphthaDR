@@ -5,6 +5,7 @@ import numpy as np
 import os
 from pathlib import Path
 from fastapi import FastAPI, File, UploadFile
+from fastapi.staticfiles import StaticFiles
 from src.model import build_model
 from src.transforms import get_val_transforms
 from src.gradcam import (
@@ -17,6 +18,7 @@ from PIL import Image
 import json
 import base64
 import cv2
+import time
 
 # -----------------------------
 # Load config, model, transforms
@@ -84,6 +86,13 @@ ndjson_path = output_dir / "predictions.ndjson"
 
 # fastapi app
 app = FastAPI()
+app.mount(
+    "/predictions",
+    StaticFiles(
+        directory=PROJECT_ROOT / "experiments" / "Predictions"
+    ),
+    name="predictions"
+)
 
 # -----------------------------
 # Small helpers
@@ -128,53 +137,94 @@ def append_ndjson(path: Path, rec: dict):
     with open(path, "a", encoding="utf8") as fh:
         fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
 
+def synchronize_device():
+    """Wait for pending accelerator operations to finish."""
+    if device.type == "mps":
+        torch.mps.synchronize()
+    elif device.type == "cuda":
+        torch.cuda.synchronize(device)
+
+def elapsed_ms(start):
+    """Return elapsed wall-clock time in milliseconds."""
+    return (time.perf_counter() - start) * 1000
+
 # -----------------------------
 # FastAPI endpoint
 # -----------------------------
 @app.post("/infer")
 async def infer_image(file: UploadFile = File(...)):
+    request_start = time.perf_counter()
+    timings = {}
+
+    # 1. Upload and temporary file creation
+    start = time.perf_counter()
     with tempfile.NamedTemporaryFile(delete=False) as tmp:
         tmp.write(await file.read())
         tmp_path = tmp.name
+    timings["upload_ms"] = elapsed_ms(start)
 
+    # 2. Image decoding
+    start = time.perf_counter()
     pil_img = Image.open(tmp_path).convert("RGB")
-    img_tensor = transforms(pil_img).unsqueeze(0).to(device)
+    timings["decode_ms"] = elapsed_ms(start)
 
+    # 3. CPU preprocessing
+    start = time.perf_counter()
+    image_tensor_cpu = transforms(pil_img).unsqueeze(0)
+    timings["cpu_preprocessing_ms"] = elapsed_ms(start)
+
+    # 4. CPU -> accelerator transfer
+    start = time.perf_counter()
+    img_tensor = image_tensor_cpu.to(device)
+    synchronize_device()
+    timings["device_transfer_ms"] = elapsed_ms(start)
+
+    # 4. Classifier inference
+    synchronize_device()
+    start = time.perf_counter()
     with torch.no_grad():
         logits = model(img_tensor)
         probs = torch.softmax(logits, dim=1).cpu().numpy()[0]
         pred_class = int(logits.argmax(dim=1).item())
+    synchronize_device()
+    timings["classifier_ms"] = elapsed_ms(start)
 
-    # compute gradcam mask + stats
+    # 5. Grad-CAM
+    synchronize_device()
+    start = time.perf_counter()
     mask, stats = compute_gradcam_with_stats(
         model, target_layer, img_tensor, target_class=pred_class,
-        use_cuda=use_cuda, cam_instance=None, cam_device=None,
+        use_cuda=use_cuda, cam_instance=None, cam_device=device,
         threshold=cfg["gradcam"].get("threshold", 0.30),
         topk=3,
         retina_mask=None  # optional: if you have per-image retina mask path, load and pass it here
     )
+    synchronize_device()
+    timings["gradcam_ms"] = elapsed_ms(start)
 
-    # save raw mask .npy
-    mask_path = output_dir / f"{os.path.splitext(file.filename)[0]}_mask.npy"
+    # 6. Output saving (mask and overlay)
+    start = time.perf_counter()
+    stem = os.path.splitext(os.path.basename(file.filename or "image"))[0]
+    mask_path = output_dir / f"{stem}_mask.npy"
     if mask is not None:
         save_raw_mask_npy(mask, str(mask_path))
 
-    # build overlay path and save cleaned overlay (no retina_mask available here)
     base_img_np = denormalize_tensor(img_tensor[0].cpu())
-    gradcam_path = output_dir / f"{os.path.splitext(file.filename)[0]}_gradcam.png"
+    gradcam_path = output_dir / f"{stem}_gradcam.png"
     save_overlay(base_img_np, mask, str(gradcam_path), retina_mask=None, cleaned=False)
-
+    timings["output_saving_ms"] = elapsed_ms(start)
 
     # compute roi bbox (legacy) if requested
     roi_bbox = stats.get("bbox") if stats is not None and cfg["output"].get("save_roi_bbox", False) else None
 
-    # create small overlay thumb b64
+    # 7. Thumbnail generation
+    start = time.perf_counter()
     thumb_b64 = overlay_thumbnail_b64(str(gradcam_path), bbox=stats.get("bbox") if stats else None)
+    timings["thumbnail_ms"] = elapsed_ms(start)
 
-    # QA flags
+    # 8. Record writing (QA flags, record creation, NDJSON append)
+    start = time.perf_counter()
     qa_flags = compute_flags(probs, stats)
-
-    # assemble record for NDJSON / KB
     record = make_record(
         image_id=file.filename,
         dr_stage=pred_class,
@@ -189,12 +239,18 @@ async def infer_image(file: UploadFile = File(...)):
         overlay_thumb_b64=thumb_b64,
         qa_flags=qa_flags
     )
-
-    # append to NDJSON for downstream LLM / KB ingestion
     append_ndjson(ndjson_path, record)
+    timings["record_writing_ms"] = elapsed_ms(start)
 
     # clean up temp
     os.remove(tmp_path)
+
+    timings["total_ms"] = elapsed_ms(request_start)
+    rounded_timings = {k: round(v, 2) for k, v in timings.items()}
+
+    print(f"\n[timing] {file.filename}")
+    for stage, ms in rounded_timings.items():
+        print(f"  {stage}: {ms:.2f} ms")
 
     # return a concise response (backwards-compatible + new fields)
     return {
@@ -207,6 +263,7 @@ async def infer_image(file: UploadFile = File(...)):
         "overlay_thumb_b64": thumb_b64,
         "roi_bbox": roi_bbox,
         "qa_flags": qa_flags,
+        "timings_ms": rounded_timings,
     }
 
 # ------------------------------------------
@@ -223,7 +280,7 @@ def infer_from_path(image_path):
 
     mask, stats = compute_gradcam_with_stats(
         model, target_layer, img_tensor, target_class=pred_class,
-        use_cuda=use_cuda
+        use_cuda=use_cuda, cam_device=device
     )
 
     mask_path = output_dir / (os.path.splitext(os.path.basename(image_path))[0] + "_mask.npy")

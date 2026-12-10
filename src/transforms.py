@@ -4,8 +4,10 @@
 import cv2
 import numpy as np
 from PIL import Image
+# pyrefly: ignore[missing-import]
 import albumentations as A
 import torch
+import time
 
 
 class CLAHEGreenChannel:
@@ -25,23 +27,57 @@ class BenGrahamCrop:
         self.output_size = output_size
     
     def __call__(self, img):
+        total_start = time.perf_counter()
+
+        # 1. PIL -> NumPy
+        start = time.perf_counter()
         np_img = np.array(img)
+        pil_to_numpy_ms = (time.perf_counter() - start) * 1000
+
         h, w = np_img.shape[:2]
         min_dim = min(h, w)
         center = (w // 2, h // 2)
-        
-        # Create circular mask
+
+        # 2. Create circular mask
+        start = time.perf_counter()
         mask = np.zeros((h, w), np.uint8)
         cv2.circle(mask, center, min_dim // 2, 1, -1)
-        np_img[mask == 0] = 0
-        
-        # Crop to square
+        mask_creation_ms = (time.perf_counter() - start) * 1000
+
+        # 3. Apply circular mask
+        start = time.perf_counter()
+        # np_img[mask == 0] = 0
+        np_img = cv2.bitwise_and(
+            np_img,
+            np_img,
+            mask=mask
+        )
+        mask_application_ms = (time.perf_counter() - start) * 1000
+
+        # 4. Square crop
+        start = time.perf_counter()
         x0 = center[0] - min_dim // 2
         y0 = center[1] - min_dim // 2
         crop = np_img[y0:y0 + min_dim, x0:x0 + min_dim]
-        
-        # Resize
-        pil_crop = Image.fromarray(crop).resize((self.output_size, self.output_size))
+        square_crop_ms = (time.perf_counter() - start) * 1000
+
+        # 5. Resize
+        start = time.perf_counter()
+        pil_crop = Image.fromarray(crop).resize(
+            (self.output_size, self.output_size)
+        )
+        resize_ms = (time.perf_counter() - start) * 1000
+
+        total_ms = (time.perf_counter() - total_start) * 1000
+        print(
+            f"[BenGraham timing] "
+            f"pil_to_numpy_ms: {pil_to_numpy_ms:.2f} ms | "
+            f"mask_creation_ms: {mask_creation_ms:.2f} ms | "
+            f"mask_application_ms: {mask_application_ms:.2f} ms | "
+            f"square_crop_ms: {square_crop_ms:.2f} ms | "
+            f"resize_ms: {resize_ms:.2f} ms | "
+            f"total_ms: {total_ms:.2f} ms"
+        )
         return pil_crop
 
 
