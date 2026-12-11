@@ -1,0 +1,14 @@
+.git
+.gitignore
+.DS_Store
+__pycache__
+*.pyc
+*.pyo
+.venv
+venv
+data/
+frontend/
+pretrained/
+experiments/Predictions/
+*.log
+.ipynb_checkpoints

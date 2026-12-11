@@ -1,96 +1,111 @@
 # Diabetic Retinopathy Classification with Explainable AI
 
-A deep learning application for five-class diabetic retinopathy (DR) classification using **ConvNeXt-Tiny**, with visual explanations generated through **Grad-CAM** and a REST API built using **FastAPI**.
+A research prototype for five-class diabetic retinopathy (DR)
+classification using **ConvNeXt-Tiny**, with **Grad-CAM** visual
+explanations, a **FastAPI** inference backend, and a **React + Vite**
+frontend.
 
-The application accepts retinal fundus images, predicts the DR severity category, returns class probabilities, and generates visual heatmaps to help interpret model predictions.
+The application accepts retinal fundus images, predicts a DR severity
+category, returns class probabilities and generates a Grad-CAM heatmap
+to help visualize image regions that influenced the model output.
+
+> **Research-use notice:** This prototype is not a clinically validated
+> diagnostic system. Its predictions must not replace assessment by a
+> qualified eye-care professional.
 
 ## Features
 
-- Five-class diabetic retinopathy classification.
-- ConvNeXt-Tiny deep learning architecture.
-- PyTorch-based inference.
-- Apple Silicon MPS acceleration where available.
-- Automatic device selection (CUDA, MPS, or CPU).
-- Grad-CAM-based visual explanations.
-- Retinal image preprocessing and normalization.
-- REST API using FastAPI.
-- Interactive API documentation through Swagger UI.
-- Prediction records and visualization outputs.
+-   Five-class diabetic retinopathy classification.
+-   ConvNeXt-Tiny model implemented with PyTorch.
+-   Automatic inference-device selection in the native Python workflow
+    (CUDA, Apple MPS, or CPU, depending on availability).
+-   Fundus image preprocessing.
+-   Grad-CAM heatmap generation.
+-   FastAPI REST API with interactive Swagger documentation.
+-   React + Vite browser interface.
+-   Dockerized backend for a reproducible CPU inference service.
+-   Per-stage inference timing information in API responses.
+-   Prediction and visualization output generation.
 
-## Classification Categories
+## Explainability example
 
-| Class | Category      |
-| ----- | ------------- |
-| 0     | No DR         |
-| 1     | Mild          |
-| 2     | Moderate      |
-| 3     | Severe        |
-| 4     | Proliferative |
+The image below is an example of the application's Grad-CAM heatmap
+overlay. It visualizes model activation over the fundus image; it is
+**not** a ground-truth lesion segmentation mask.
 
-## System Architecture
+![Example Grad-CAM visualization](docs/images/gradcam-example.png)
 
-```text
-                 Retinal Fundus Image
-                          |
-                          v
-                 Image Preprocessing
-                          |
-                          v
-                  ConvNeXt-Tiny
-                          |
-                          v
-                Classification Output
-                          |
-              +-----------+-----------+
-              |                       |
-              v                       v
-        Class Probabilities       Grad-CAM
-              |                       |
-              +-----------+-----------+
-                          |
-                          v
-                   FastAPI Response
-                          |
-                          v
-              Prediction and Heatmap
+## DR classification categories
+
+    Class Category
+  ------- ------------------
+        0 No DR
+        1 Mild
+        2 Moderate
+        3 Severe
+        4 Proliferative DR
+
+## Architecture
+
+``` text
+                  Retinal fundus image
+                           |
+                           v
+                  React web interface
+                           |
+                           v
+                     FastAPI /infer
+                           |
+                           v
+                  Image preprocessing
+                           |
+                           v
+                    ConvNeXt-Tiny
+                           |
+                 +---------+---------+
+                 |                   |
+                 v                   v
+          Class probabilities     Grad-CAM
+                 |                   |
+                 +---------+---------+
+                           |
+                           v
+                 Prediction + explanation
 ```
 
-## Technology Stack
+## Technology stack
 
-- Python 3.11
-- PyTorch
-- Torchvision
-- timm
-- ConvNeXt-Tiny
-- FastAPI
-- Uvicorn
-- OpenCV
-- Albumentations
-- Pillow
-- NumPy
-- scikit-learn
-- pytorch-grad-cam
+-   Python 3.11
+-   PyTorch and Torchvision
+-   timm / ConvNeXt-Tiny
+-   FastAPI and Uvicorn
+-   React 19 and Vite
+-   OpenCV, Pillow, NumPy
+-   Albumentations and scikit-learn
+-   Docker
 
-## Project Structure
+## Repository layout
 
-```text
+``` text
 rag/
-│
 ├── api_inference.py
-├── train.py
-├── test.py
+├── benchmark_mask.py
+├── evaluate_kaggle_samples.py
 ├── requirements.txt
-├── requirements-training.txt
+├── Dockerfile
+├── .dockerignore
 ├── README.md
 ├── STARTUP.md
-├── .gitignore
-│
 ├── configs/
 │   └── config.yaml
-│
-├── pretrained/
-│   └── READ_ME_MODEL.txt
-│
+├── docs/
+│   └── images/
+│       └── gradcam-example.png
+├── frontend/
+│   ├── package.json
+│   ├── package-lock.json
+│   ├── vite.config.js
+│   └── src/
 ├── src/
 │   ├── model.py
 │   ├── dataset.py
@@ -100,131 +115,161 @@ rag/
 │   ├── loss.py
 │   ├── training.py
 │   └── output_writer.py
-│
 └── experiments/
     └── mul4_sampler/
-        └── best_model.pth
+        └── best_model.pth   # supplied separately; not committed
 ```
 
-Note: Model checkpoints, datasets, and generated predictions are excluded from Git. The trained model checkpoint must be supplied separately.
+The exact set of training and utility files may evolve. Dataset files,
+model checkpoints, local prediction records, and bulk generated Grad-CAM
+outputs are intentionally excluded from Git.
 
-## Model Checkpoint
+## Model checkpoint
 
-The inference application uses the trained DR classification checkpoint:
+The inference service expects the trained checkpoint at:
 
-```text
+``` text
 experiments/mul4_sampler/best_model.pth
 ```
 
-The checkpoint is a PyTorch state dictionary and is loaded strictly into the ConvNeXt-Tiny architecture.
+The checkpoint is not included in this repository. Obtain it separately
+and place it at that path, or set `MODEL_WEIGHTS` to its absolute path.
 
-The inference application constructs the architecture without downloading ImageNet weights because the trained DR checkpoint supplies the model parameters.
+The inference model is constructed without downloading ImageNet weights;
+the trained DR checkpoint supplies the model parameters. Check
+`configs/config.yaml` and the backend configuration for the expected
+architecture and preprocessing settings.
 
-To use a checkpoint stored elsewhere, configure the `MODEL_WEIGHTS` environment variable.
+## Quick start
 
-## Installation
+The tested local arrangement uses:
 
-Create and activate a Python environment:
+-   **Frontend:** Vite on port `5173`.
+-   **Backend:** FastAPI in Docker, exposed on port `8000`.
+-   **Frontend API proxy:** `/api` is forwarded to
+    `http://127.0.0.1:8000`.
 
-```bash
-conda create -n retfound python=3.11 -y
-conda activate retfound
+1.  Make sure Docker is running and the trained checkpoint is available.
+
+2.  Build the backend image:
+
+    ``` bash
+    docker build -t ophthadr-backend:dev .
+    ```
+
+3.  Start the backend:
+
+    ``` bash
+    docker run --rm -d \
+      --name ophthadr-api \
+      -p 8000:8000 \
+      -v "$(pwd)/experiments/Predictions:/app/experiments/Predictions" \
+      ophthadr-backend:dev
+    ```
+
+4.  In a second terminal, start the frontend:
+
+    ``` bash
+    cd frontend
+    npm install
+    npm run dev -- --host 0.0.0.0
+    ```
+
+5.  Open the application at <http://localhost:5173>.
+
+6.  Open the backend API documentation at <http://localhost:8000/docs>.
+
+For full setup, stop commands, native (non-Docker) startup, and
+troubleshooting, see **[STARTUP.md](STARTUP.md)**.
+
+## API
+
+The main inference endpoint is:
+
+``` text
+POST /infer
 ```
 
-Install PyTorch and Torchvision using the appropriate installation instructions for your hardware.
+It accepts an uploaded JPG or PNG image and returns the predicted class,
+probabilities, Grad-CAM-related output information, QA flags, and timing
+information. The backend validates the upload content and enforces a 3
+MB upload limit.
 
-Install application dependencies:
+Swagger UI:
 
-```bash
-pip install -r requirements.txt
+``` text
+http://localhost:8000/docs
 ```
 
-For training and experimentation:
+## Performance observation
 
-```bash
-pip install -r requirements-training.txt
-```
+One recorded Docker CPU inference request (sample `48924.jpg`,
+2026-12-11) reported the following timings:
 
-## Running the Application
+  Stage                           Observed time
+  --------------------------- -----------------
+  Upload handling                      17.95 ms
+  Image decoding                        7.32 ms
+  CPU preprocessing                    27.81 ms
+  Device transfer                       0.19 ms
+  Classifier forward pass              97.08 ms
+  Grad-CAM generation                 968.78 ms
+  Output saving                        12.72 ms
+  Thumbnail generation                  5.76 ms
+  Prediction-record writing             2.11 ms
+  **Total**                     **1,139.86 ms**
 
-Start the FastAPI server:
+The separate Ben Graham preprocessing instrumentation for that request
+reported approximately **9.34 ms** for its internal operations.
 
-```bash
-python api_inference.py \
-  --mode server \
-  --host 127.0.0.1 \
-  --port 8000
-```
+These figures are a single observed request, not an average, benchmark
+distribution, or guaranteed latency. In this measurement, Grad-CAM was
+the largest contributor to end-to-end latency. Classifier-only time and
+full prediction-plus-explanation time should therefore be reported
+separately.
 
-Open the interactive API documentation:
+## Outputs
 
-[http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
+Generated inference artifacts are written to:
 
-Use the `/infer` endpoint to upload a retinal fundus image and receive the model prediction and Grad-CAM explanation.
-
-See [STARTUP.md](STARTUP.md) for detailed setup and execution instructions.
-
-## API Capabilities
-
-The inference API provides:
-
-- Retinal image upload.
-- Five-class DR prediction.
-- Class probability output.
-- Grad-CAM heatmap generation.
-- Visualization output paths.
-- Prediction metadata and explainability statistics.
-
-## Output Artifacts
-
-Inference outputs are stored under:
-
-```text
+``` text
 experiments/Predictions/
 ```
 
-Depending on the inference result and configured output options, the application generates:
+Depending on the request and configuration, these can include Grad-CAM
+images, raw Grad-CAM arrays, and prediction records. Treat prediction
+outputs as potentially sensitive data; do not publish real patient
+images or identifiable records in the repository.
 
-- Grad-CAM heatmap images.
-- Grad-CAM mask arrays.
-- Prediction records.
-- JSON/NDJSON output.
-- Visualization metadata.
+## Hardware and deployment notes
 
-## Hardware Support
+-   The Docker image installs CPU PyTorch wheels and runs the backend on
+    CPU.
+-   The native Python workflow can select CUDA, Apple MPS, or CPU
+    according to the installed PyTorch build and available hardware.
+-   The tested frontend/backend arrangement is a local development
+    setup, not a public cloud deployment.
+-   The backend container exposes port `8000`; the Vite development
+    server uses port `5173`. Port `8080` is not part of the recorded
+    setup.
+-   Public deployment requires deliberate authentication, authorization,
+    secure storage, HTTPS, privacy controls, concurrency management, and
+    production server configuration.
 
-The application selects an available inference device:
+## Evaluation artifacts
 
-- NVIDIA CUDA GPU
-- Apple Silicon MPS
-- CPU fallback
+Selected evaluation summaries and confusion-matrix artifacts are kept
+under:
 
-Grad-CAM currently uses CPU while classification can use MPS on Apple Silicon.
-
-## Reproducibility
-
-The project uses YAML-based configuration:
-
-```text
-configs/config.yaml
+``` text
+experiments/mul4_sampler/test_outputs/
 ```
 
-The configuration controls model architecture, preprocessing, classification settings, Grad-CAM parameters, and output locations.
-
-## Important Notes
-
-- This is a research and development application, not a clinically validated diagnostic system.
-- Predictions should not replace professional ophthalmological evaluation.
-- Training datasets and model checkpoints are not included in the public source repository.
-- The trained checkpoint must be obtained separately before running inference.
-
-## Future Scope
-
-- Deployment to a cloud-hosted inference environment.
-- Model performance monitoring.
-- Further explainability evaluation.
-- Integration with retrieval-augmented generation for contextual information.
+Bulk generated visualizations and runtime prediction records are
+excluded to keep the repository focused and avoid publishing potentially
+sensitive inference data.
 
 ## Author
 
-Developed as an applied deep learning and computer vision project focused on explainable retinal image classification.
+Developed as an applied deep-learning and computer-vision research
+prototype focused on explainable retinal image classification.

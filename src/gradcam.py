@@ -21,7 +21,8 @@ import numpy as np
 from scipy.ndimage import maximum_filter
 
 # optional libs used for blending and I/O
-import matplotlib.cm as cm
+# import matplotlib.cm as cm
+import matplotlib
 from PIL import Image
 import cv2
 
@@ -531,7 +532,8 @@ def blend_heatmap_on_image(orig_img, mask,
         m = cv2.resize(m, (W, H), interpolation=cv2.INTER_LINEAR)
 
     # Jet colormap (EXACT NVIDIA/GradCAM default)
-    cmap = cm.get_cmap(colormap)
+    # cmap = cm.get_cmap(colormap)
+    cmap = matplotlib.colormaps.get_cmap(colormap)
     heat = cmap(m)[:, :, :3].astype(np.float32)  # 0..1 RGB
 
     # Alpha blend (simple & correct):

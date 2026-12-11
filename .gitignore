@@ -1,12 +1,50 @@
-data/
-.DS_Store
-<<<<<<< HEAD
+# Python
 __pycache__/
-*.pyc
+*.py[cod]
 *.pyo
 *.pyd
+
+# Environments
+.venv/
+venv/
+env/
+.conda/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# macOS
 .DS_Store
-=======
-experiments/
-pretrained/
->>>>>>> origin/main
+
+# Datasets
+data/
+
+# Model checkpoints
+*.pth
+*.pt
+*.ckpt
+
+# Pretrained models
+pretrained/*
+!pretrained/READ_ME_MODEL.txt
+
+# Generated outputs
+experiments/Predictions/
+experiments/mul4_sampler/test_outputs/*_gradcam.png
+experiments/mul4_sampler/test_outputs/outputs.json
+experiments/mul4_sampler/test_outputs/outputs.ndjson
+experiments/mul4_sampler/training_progress.csv
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+
+# Logs and notebooks
+*.log
+.ipynb_checkpoints/
+
+# Editors
+.vscode/
+.idea/

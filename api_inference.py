@@ -4,7 +4,7 @@ import torch
 import numpy as np
 import os
 from pathlib import Path
-from fastapi import FastAPI, File, UploadFile
+from fastapi import FastAPI ,File ,UploadFile, HTTPException
 from fastapi.staticfiles import StaticFiles
 from src.model import build_model
 from src.transforms import get_val_transforms
@@ -14,15 +14,18 @@ from src.gradcam import (
 )
 from src.output_writer import make_record, write_outputs_json
 import tempfile
-from PIL import Image
+from PIL import Image, UnidentifiedImageError
 import json
 import base64
 import cv2
 import time
+from fastapi.middleware.cors import CORSMiddleware
+from io import BytesIO
 
 # -----------------------------
 # Load config, model, transforms
 # -----------------------------
+MAX_UPLOAD_BYTES = 3 * 1024 * 1024  # 3 MB
 PROJECT_ROOT = Path(__file__).resolve().parent
 config_path = PROJECT_ROOT / "configs" / "config.yaml"
 
@@ -86,6 +89,16 @@ ndjson_path = output_dir / "predictions.ndjson"
 
 # fastapi app
 app = FastAPI()
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 app.mount(
     "/predictions",
     StaticFiles(
@@ -156,11 +169,52 @@ async def infer_image(file: UploadFile = File(...)):
     request_start = time.perf_counter()
     timings = {}
 
-    # 1. Upload and temporary file creation
+    # 1. Upload validation and temporary file creation
     start = time.perf_counter()
+
+    # Validate file format first
+    allowed_types = {"image/jpeg", "image/png"}
+
+    if file.content_type not in allowed_types:
+        raise HTTPException(
+            status_code=415,
+            detail="Invalid file format. Please upload a JPG or PNG image."
+        )
+
+    # Validate file size second
+    contents = await file.read(MAX_UPLOAD_BYTES + 1)
+
+
+    if not contents:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+
+    if len(contents) > MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail="Image size must not exceed 3 MB."
+        )
+    # 3. Validate actual image content
+    try:
+        with Image.open(BytesIO(contents)) as img:
+            image_format = img.format
+            img.verify()
+
+    except (UnidentifiedImageError, OSError):
+        raise HTTPException(
+            status_code=415,
+            detail="Invalid or corrupted image. Please upload a valid JPG or PNG."
+        )
+
+    if image_format not in {"JPEG", "PNG"}:
+        raise HTTPException(
+            status_code=415,
+            detail="Invalid image content. Please upload a JPG or PNG image."
+        )
+
     with tempfile.NamedTemporaryFile(delete=False) as tmp:
-        tmp.write(await file.read())
+        tmp.write(contents)
         tmp_path = tmp.name
+
     timings["upload_ms"] = elapsed_ms(start)
 
     # 2. Image decoding

@@ -1,0 +1,296 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  background: #f5f7fb;
+  color: #172033;
+}
+
+.navbar {
+  height: 70px;
+  padding: 0 7%;
+  background: white;
+  border-bottom: 1px solid #e8ebf1;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  font-size: 21px;
+  font-weight: 750;
+}
+
+.brand-icon {
+  background: #176b63;
+  color: white;
+  border-radius: 10px;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+}
+
+.status {
+  color: #176b63;
+  background: #e7f4f1;
+  padding: 8px 13px;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.dashboard {
+  max-width: 1120px;
+  margin: 65px auto;
+  padding: 0 24px;
+}
+
+.intro {
+  margin-bottom: 35px;
+}
+
+.eyebrow {
+  color: #176b63;
+  font-size: 12px;
+  font-weight: 750;
+  letter-spacing: 1.5px;
+}
+
+h1 {
+  font-size: clamp(30px, 4vw, 42px);
+  margin: 12px 0;
+  letter-spacing: -1.2px;
+}
+
+.intro>p:last-child,
+.panel>p {
+  color: #697386;
+  line-height: 1.6;
+}
+
+.workspace {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+}
+
+.panel {
+  background: white;
+  border: 1px solid #e8ebf1;
+  border-radius: 16px;
+  padding: 28px;
+  min-height: 350px;
+}
+
+.panel h2 {
+  font-size: 19px;
+  margin: 0;
+}
+
+.upload-area {
+  margin-top: 25px;
+  height: 175px;
+  border: 2px dashed #cbd5df;
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+  color: #344054;
+}
+
+.upload-area:hover {
+  border-color: #176b63;
+  background: #f6fbfa;
+}
+
+.upload-area input {
+  display: none;
+}
+
+.upload-icon {
+  font-size: 28px;
+  color: #176b63;
+}
+
+.upload-area span:last-child {
+  font-size: 12px;
+  color: #8993a3;
+}
+
+.analyze-button {
+  width: 100%;
+  padding: 14px;
+  margin-top: 20px;
+  border: 0;
+  border-radius: 9px;
+  background: #176b63;
+  color: white;
+  font-weight: 650;
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.empty-state {
+  height: 245px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 12px;
+}
+
+.empty-icon {
+  font-size: 42px;
+  color: #176b63;
+}
+
+.empty-state p {
+  color: #8993a3;
+  font-size: 13px;
+  max-width: 250px;
+  line-height: 1.6;
+}
+
+footer {
+  margin-top: 30px;
+  color: #8993a3;
+  font-size: 12px;
+  text-align: center;
+}
+
+@media (max-width: 700px) {
+  .workspace {
+    grid-template-columns: 1fr;
+  }
+
+  .dashboard {
+    margin-top: 35px;
+  }
+}
+
+.file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  overflow: hidden;
+}
+
+.image-preview {
+  max-width: 100%;
+  max-height: 165px;
+  object-fit: contain;
+  border-radius: 8px;
+}
+
+.file-info {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 15px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.file-info span {
+  color: #8993a3;
+}
+
+.remove-button {
+  align-self: flex-start;
+  border: none;
+  background: none;
+  color: #b42318;
+  padding: 5px 0;
+  cursor: pointer;
+}
+
+.analyze-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.analyze-button:not(:disabled) {
+  opacity: 1;
+  cursor: default;
+}
+
+
+.error-message {
+  color: #b42318;
+  font-size: 13px;
+  margin-top: 12px;
+}
+
+.result-content {
+  margin-top: 24px;
+}
+
+.prediction {
+  padding: 18px;
+  background: #eaf5f2;
+  border-radius: 12px;
+  margin-bottom: 24px;
+}
+
+.prediction span {
+  color: #536b66;
+  font-size: 13px;
+}
+
+.prediction h3 {
+  margin: 9px 0;
+  font-size: 25px;
+  color: #176b63;
+}
+
+.prediction strong {
+  font-size: 14px;
+}
+
+.probability {
+  margin: 16px 0;
+}
+
+.probability-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  margin-bottom: 7px;
+}
+
+.probability-track {
+  height: 9px;
+  background: #e9edf2;
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.probability-fill {
+  height: 100%;
+  background: #176b63;
+  border-radius: 10px;
+}
+
+.gradcam-result {
+  margin-top: 28px;
+}
+
+.gradcam-result img {
+  display: block;
+  width: 100%;
+  max-width: 300px;
+  margin-top: 12px;
+  border-radius: 10px;
+}
